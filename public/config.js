@@ -7,5 +7,5 @@
  */
 window.UT_CONFIG = Object.freeze({
   API_BASE: '/api',
-  APP_VERSION: '2.0.0',
+  APP_VERSION: '2.1.0',
 });

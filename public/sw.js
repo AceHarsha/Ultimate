@@ -3,13 +3,13 @@
    - Network-first for /api/* (never serves stale auth or mutation responses)
    - Stale-while-revalidate for static assets
    ========================================================================== */
-const CACHE_NAME = 'ultimate-tracker-static-v2';
+const CACHE_NAME = 'ultimate-tracker-static-v3';
 const STATIC_ASSETS = [
   '/',
   '/index.html',
-  '/styles.css?v=2.0.0',
-  '/config.js?v=2.0.0',
-  '/app.js?v=2.0.0',
+  '/styles.css?v=2.1.0',
+  '/config.js?v=2.1.0',
+  '/app.js?v=2.1.0',
   '/manifest.json',
   '/icons/icon-192.png',
   '/icons/icon-512.png',

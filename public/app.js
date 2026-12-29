@@ -142,6 +142,7 @@
   const state = {
     backendConfigured: false,
     backendConnected: false,
+    apiHealthDb: 'unknown', // 'connected' | 'disconnected' | 'unreachable' | 'unknown'
     redisStatus: 'unknown',
     cacheStatus: null, // 'HIT' | 'MISS'
     user: null,
@@ -777,11 +778,15 @@
   function renderSettingsView() {
     const isDark = state.theme === 'dark';
     const isApi = state.mode === 'api' && Boolean(state.user);
-    const badge = isApi
-      ? `<span class="day-badge badge-today">Connected (BFF)</span>`
-      : state.backendConfigured
-        ? `<span class="day-badge badge-future">Signed Out (Demo)</span>`
-        : `<span class="day-badge badge-future">Local Demo Mode</span>`;
+    const dbConnected = state.apiHealthDb === 'connected';
+    const badge = dbConnected
+      ? `<span class="day-badge badge-today">Connected to Supabase (Server API)</span>`
+      : `<span class="day-badge badge-future">Local Demo Mode</span>`;
+    const desc = isApi
+      ? `Signed in as ${escapeHtml(state.user.email || state.user.id)}. All requests run through /api/*.`
+      : dbConnected
+        ? 'Server API is connected to Supabase PostgreSQL. Sign in or sign up to sync your account.'
+        : 'Server /api/health is unreachable. Running offline in localStorage Demo Mode.';
     return `
       <div class="view-stack">
         <div><h2 class="page-heading">Settings</h2><p class="page-subtitle">Theme, server security status, backups, and PWA controls.</p></div>
@@ -789,10 +794,10 @@
           <div class="settings-row"><div><h3 class="settings-title">Dark Mode</h3><p class="settings-desc">Cream light or midnight dark appearance.</p></div><button type="button" class="switch-btn ${isDark ? 'on' : ''}" data-action="toggle-theme" role="switch" aria-checked="${isDark}"><span class="switch-thumb"></span></button></div>
         </section>
         <section class="card">
-          <div class="settings-row"><div><h3 class="settings-title">Backend BFF Status</h3><p class="settings-desc">${isApi ? `Signed in as ${escapeHtml(state.user.email || state.user.id)}` : 'All credentials are strictly server-side in Vercel Env Vars.'}</p></div>${badge}</div>
-          <div class="mono-box">Redis: ${escapeHtml(state.redisStatus)} • Cache: ${escapeHtml(state.cacheStatus || 'N/A')}${state.lastSyncedAt ? ` • Synced: ${new Date(state.lastSyncedAt).toLocaleTimeString()}` : ''}</div>
+          <div class="settings-row"><div><h3 class="settings-title">Backend BFF Status</h3><p class="settings-desc">${desc}</p></div>${badge}</div>
+          <div class="mono-box">DB: ${escapeHtml(state.apiHealthDb)} • Redis: ${escapeHtml(state.redisStatus)} • Cache: ${escapeHtml(state.cacheStatus || 'N/A')}${state.lastSyncedAt ? ` • Synced: ${new Date(state.lastSyncedAt).toLocaleTimeString()}` : ''}</div>
           <div class="settings-btn-row">
-            ${isApi ? `<button type="button" class="btn btn-secondary btn-sm" data-action="sign-out">Sign Out</button>` : `<button type="button" class="btn btn-primary btn-sm" data-action="open-auth">Sign In / Sign Up</button>`}
+            ${isApi ? `<button type="button" class="btn btn-secondary btn-sm" data-action="sign-out">Sign Out</button>` : dbConnected ? `<button type="button" class="btn btn-primary btn-sm" data-action="open-auth">Sign In / Sign Up</button>` : ''}
             <button type="button" class="btn btn-secondary btn-sm" data-action="sync"><i data-lucide="refresh-cw" class="icon-xxs"></i><span>Refresh</span></button>
           </div>
         </section>
@@ -846,8 +851,8 @@
     if (dot && lbl) {
       dot.className = 'status-dot';
       if (state.mode === 'api' && state.user) { dot.classList.add('dot-online'); lbl.textContent = 'Live • BFF'; }
-      else if (state.backendConnected) { dot.classList.add('dot-offline'); lbl.textContent = 'Sign In'; }
-      else { dot.classList.add('dot-local'); lbl.textContent = 'Local Demo'; }
+      else if (state.apiHealthDb === 'connected') { dot.classList.add('dot-online'); lbl.textContent = 'Server API'; }
+      else { dot.classList.add('dot-local'); lbl.textContent = 'Local Demo Mode'; }
     }
     document.getElementById('timeframe-tabs')?.classList.toggle('hidden', !(state.nav === 'dashboard' || state.nav === 'analytics'));
     document.querySelectorAll('.tf-btn').forEach((b) => b.classList.toggle('active', b.dataset.tf === state.timeframe));
@@ -1187,8 +1192,7 @@
       case 'toggle-theme': state.theme = state.theme === 'dark' ? 'light' : 'dark'; renderAll(); break;
       case 'sync':
         if (state.mode === 'api' && state.user) loadDashboardFromApi();
-        else if (state.backendConfigured) openAuthModal('signin');
-        else showToast('Running in Local Demo Mode.', '💾');
+        else checkBackendAndSession({ promptAuth: true });
         break;
       case 'export-csv': handleExport('csv'); break;
       case 'export-json': handleExport('json'); break;
@@ -1249,46 +1253,75 @@
 
   function registerServiceWorker() {
     if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
-      navigator.serviceWorker.register('/sw.js').catch(() => {});
+      navigator.serviceWorker.register('/sw.js?v=2.1.0').then((reg) => {
+        if (reg && typeof reg.update === 'function') reg.update().catch(() => {});
+      }).catch(() => {});
     }
   }
 
-  async function initSession() {
-    // Support PWA shortcut ?view=habits
-    const viewParam = new URLSearchParams(location.search).get('view');
-    if (viewParam && ['dashboard', 'habits', 'analytics', 'streaks', 'settings'].includes(viewParam)) {
-      state.nav = viewParam;
+  async function checkBackendAndSession({ promptAuth = false } = {}) {
+    if (location.protocol === 'file:') {
+      state.backendConnected = false;
+      state.backendConfigured = false;
+      state.apiHealthDb = 'unreachable';
+      state.redisStatus = 'unknown';
+      loadLocalDemoState();
+      state.loadingInitial = false;
+      renderAll();
+      return;
     }
 
-    // Immediate shimmer skeleton render
-    renderAll();
-
     try {
-      const { data } = await apiFetch('/auth/me');
-      state.backendConnected = true;
-      state.backendConfigured = Boolean(data.configured);
-      state.redisStatus = data.redis || 'unknown';
+      const { data: health } = await apiFetch('/health');
+      const dbConnected = health && health.db === 'connected';
+      state.apiHealthDb = health?.db || 'disconnected';
+      state.redisStatus = health?.redis || 'unknown';
+      state.backendConnected = dbConnected;
+      state.backendConfigured = dbConnected;
 
-      if (data.authenticated && data.user) {
-        state.user = data.user;
+      if (!dbConnected) {
+        loadLocalDemoState();
+        state.loadingInitial = false;
+        renderAll();
+        return;
+      }
+
+      // Server API is healthy and connected to Supabase — check HttpOnly session cookie
+      const { data: me } = await apiFetch('/auth/me');
+      if (me && me.redis) state.redisStatus = me.redis;
+
+      if (me && me.authenticated && me.user) {
+        state.user = me.user;
         state.mode = 'api';
         state.loadingInitial = false;
         await loadDashboardFromApi({ silent: true });
         return;
       }
 
+      // Healthy API, not signed in yet — keep ready for /api/* auth without fallback error
       loadLocalDemoState();
       state.loadingInitial = false;
       renderAll();
-      if (state.backendConfigured) openAuthModal('signin');
+      if (promptAuth) openAuthModal('signin');
     } catch {
-      // Static local preview / offline fallback
+      // /api/health unreachable (offline or static local file server)
       state.backendConnected = false;
       state.backendConfigured = false;
+      state.apiHealthDb = 'unreachable';
+      state.redisStatus = 'unknown';
       loadLocalDemoState();
       state.loadingInitial = false;
       renderAll();
     }
+  }
+
+  async function initSession() {
+    const viewParam = new URLSearchParams(location.search).get('view');
+    if (viewParam && ['dashboard', 'habits', 'analytics', 'streaks', 'settings'].includes(viewParam)) {
+      state.nav = viewParam;
+    }
+    renderAll();
+    await checkBackendAndSession({ promptAuth: true });
   }
 
   function boot() {
