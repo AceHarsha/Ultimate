@@ -1,0 +1,12 @@
+.DS_Store
+Thumbs.db
+node_modules/
+.env
+.env.*
+.secrets/
+.amplify/
+amplify.local.json
+*.zip
+trust-policy.json
+ddb-policy.json
+bucket-policy.json

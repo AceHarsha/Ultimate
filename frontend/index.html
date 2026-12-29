@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="description" content="ULTIMATE TRACKER — Mobile-first consistency planner and habit tracker with strict day-locking and AWS serverless sync." />
+  <title>ULTIMATE TRACKER — Consistency Planner</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+  <!-- Lucide Icons via CDN -->
+  <script src="https://unpkg.com/lucide@latest/dist/umd/lucide.min.js" defer></script>
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <!-- Top Sticky Header -->
+    <header class="app-header">
+      <div class="header-top">
+        <button type="button" class="brand-btn" data-action="nav" data-nav="dashboard" aria-label="Go to Dashboard">
+          <span class="brand-logo" aria-hidden="true">
+            <i data-lucide="zap" class="icon-sm"></i>
+          </span>
+          <span class="brand-text">
+            <span class="brand-title">ULTIMATE TRACKER</span>
+            <span id="header-sync-label" class="brand-sub">
+              <span id="header-sync-dot" class="status-dot dot-local"></span>
+              <span id="header-sync-text">Local Demo</span>
+            </span>
+          </span>
+        </button>
+
+        <div class="header-actions">
+          <button type="button" id="sync-btn" class="icon-pill-btn" data-action="sync" title="Sync with cloud" aria-label="Sync with cloud">
+            <i data-lucide="refresh-cw" class="icon-xs"></i>
+          </button>
+          <button type="button" id="theme-quick-btn" class="icon-pill-btn" data-action="toggle-theme" title="Toggle theme" aria-label="Toggle light or dark theme">
+            <i data-lucide="moon" class="icon-xs"></i>
+          </button>
+        </div>
+      </div>
+
+      <!-- Timeframe Switcher (Dashboard & Analytics) -->
+      <div id="timeframe-tabs" class="segmented-tabs" role="tablist" aria-label="Timeframe switcher">
+        <button type="button" role="tab" class="tf-btn" data-action="timeframe" data-tf="daily">
+          <i data-lucide="sun" class="icon-xxs"></i>
+          <span>Daily</span>
+        </button>
+        <button type="button" role="tab" class="tf-btn" data-action="timeframe" data-tf="weekly">
+          <i data-lucide="calendar-days" class="icon-xxs"></i>
+          <span>Weekly</span>
+        </button>
+        <button type="button" role="tab" class="tf-btn" data-action="timeframe" data-tf="monthly">
+          <i data-lucide="calendar-range" class="icon-xxs"></i>
+          <span>Monthly</span>
+        </button>
+        <button type="button" role="tab" class="tf-btn" data-action="timeframe" data-tf="yearly">
+          <i data-lucide="bar-chart-3" class="icon-xxs"></i>
+          <span>Yearly</span>
+        </button>
+      </div>
+
+      <!-- Date Selector Bar (Strict Day-Locking Navigation) -->
+      <div id="date-bar" class="date-bar" aria-label="Date selector">
+        <button type="button" class="date-nav-btn" data-action="shift-date" data-delta="-1" title="Previous day" aria-label="Previous day">
+          <i data-lucide="chevron-left" class="icon-xs"></i>
+        </button>
+
+        <div class="date-center">
+          <span id="selected-date-label" class="date-label">Today</span>
+          <span id="selected-date-badge" class="day-badge badge-today">TODAY</span>
+        </div>
+
+        <div class="date-right">
+          <button type="button" id="jump-today-btn" class="jump-today-btn hidden" data-action="jump-today">Today</button>
+          <button type="button" class="date-nav-btn" data-action="shift-date" data-delta="1" title="Next day" aria-label="Next day">
+            <i data-lucide="chevron-right" class="icon-xs"></i>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <!-- Scrollable Main Content -->
+    <main id="main-content" class="main-content" aria-live="polite">
+      <!-- Dynamic view rendered by app.js -->
+    </main>
+
+    <!-- Fixed Bottom Navigation Bar -->
+    <nav class="bottom-nav" aria-label="Primary navigation">
+      <button type="button" class="nav-btn" data-action="nav" data-nav="dashboard">
+        <i data-lucide="home" class="icon-nav"></i>
+        <span>Dashboard</span>
+      </button>
+      <button type="button" class="nav-btn" data-action="nav" data-nav="habits">
+        <i data-lucide="check-square" class="icon-nav"></i>
+        <span>Habits</span>
+      </button>
+      <button type="button" class="nav-btn" data-action="nav" data-nav="analytics">
+        <i data-lucide="bar-chart-2" class="icon-nav"></i>
+        <span>Analytics</span>
+      </button>
+      <button type="button" class="nav-btn" data-action="nav" data-nav="streaks">
+        <i data-lucide="flame" class="icon-nav"></i>
+        <span>Streaks</span>
+      </button>
+      <button type="button" class="nav-btn" data-action="nav" data-nav="settings">
+        <i data-lucide="settings" class="icon-nav"></i>
+        <span>Settings</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- Category Slide-Up Drawer Modal -->
+  <div id="category-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="category-modal-title">
+    <div id="category-modal-card" class="modal-drawer">
+      <!-- Populated dynamically by app.js -->
+    </div>
+  </div>
+
+  <!-- Confirmation Modal (Replaces native confirm/alert) -->
+  <div id="confirm-modal" class="modal-backdrop modal-backdrop-center hidden" role="dialog" aria-modal="true" aria-labelledby="confirm-title">
+    <div class="confirm-card">
+      <h3 id="confirm-title" class="confirm-title">Confirm Action</h3>
+      <p id="confirm-message" class="confirm-message"></p>
+      <div class="confirm-actions">
+        <button type="button" class="btn btn-secondary" data-action="close-confirm">Cancel</button>
+        <button type="button" id="confirm-action-btn" class="btn btn-danger">Confirm</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Non-blocking Async Loading Spinner Pill -->
+  <div id="loading-pill" class="loading-pill hidden" role="status" aria-live="polite">
+    <span class="spinner" aria-hidden="true"></span>
+    <span id="loading-text">Syncing...</span>
+  </div>
+
+  <!-- Toast Notification -->
+  <div id="toast" class="toast" role="status" aria-live="polite">
+    <span id="toast-icon" class="toast-icon" aria-hidden="true">✨</span>
+    <span id="toast-text" class="toast-text">Saved!</span>
+  </div>
+
+  <!-- Hidden File Input for JSON Import -->
+  <input type="file" id="import-file-input" accept="application/json,.json" class="sr-only" />
+
+  <script src="config.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
