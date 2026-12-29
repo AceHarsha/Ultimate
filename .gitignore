@@ -14,3 +14,6 @@ ddb-policy.json
 bucket-policy.json
 backups/
 *.sql.gz
+.vercel
+.env*
+!.env.example
