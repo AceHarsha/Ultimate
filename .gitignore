@@ -1,8 +1,10 @@
 .DS_Store
 Thumbs.db
 node_modules/
+.vercel/
 .env
 .env.*
+!.env.example
 .secrets/
 .amplify/
 amplify.local.json
@@ -10,3 +12,5 @@ amplify.local.json
 trust-policy.json
 ddb-policy.json
 bucket-policy.json
+backups/
+*.sql.gz

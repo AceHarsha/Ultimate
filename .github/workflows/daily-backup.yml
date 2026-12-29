@@ -1,0 +1,60 @@
+name: Daily Supabase Backup
+
+on:
+  schedule:
+    # Runs daily at 02:00 UTC (07:30 IST)
+    - cron: '0 2 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  backup-postgres:
+    name: Export compressed PostgreSQL backup
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Check SUPABASE_DB_URL secret
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+        run: |
+          if [ -z "$SUPABASE_DB_URL" ]; then
+            echo "::error::SUPABASE_DB_URL GitHub Secret is not set. Add your Supabase Postgres connection string under Settings -> Secrets and variables -> Actions."
+            exit 1
+          fi
+
+      - name: Install PostgreSQL client
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq postgresql-client gzip
+
+      - name: Run pg_dump for Ultimate Tracker tables
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+        run: |
+          set -euo pipefail
+          mkdir -p backups
+          STAMP=$(date -u +"%Y%m%dT%H%M%SZ")
+          OUT="backups/ultimate-tracker-${STAMP}.sql.gz"
+          pg_dump "$SUPABASE_DB_URL" \
+            --no-owner \
+            --no-privileges \
+            --table=public.categories \
+            --table=public.tasks \
+            --table=public.daily_task_logs \
+            --table=public.daily_snapshots \
+            | gzip -9 > "$OUT"
+          ls -lh "$OUT"
+          echo "backup_file=$OUT" >> "$GITHUB_OUTPUT"
+          echo "backup_stamp=$STAMP" >> "$GITHUB_OUTPUT"
+        id: dump
+
+      - name: Upload compressed backup artifact (30-day retention)
+        uses: actions/upload-artifact@v4
+        with:
+          name: ultimate-tracker-backup-${{ steps.dump.outputs.backup_stamp }}
+          path: ${{ steps.dump.outputs.backup_file }}
+          retention-days: 30
+          if-no-files-found: error

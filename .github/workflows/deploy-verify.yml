@@ -1,0 +1,91 @@
+name: Deploy Verify & Auto-Rollback
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify-and-guard:
+    name: Syntax check, secret scan, health check & rollback guard
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Syntax check all JS files
+        run: |
+          set -euo pipefail
+          for f in public/*.js api/*.js api/*/*.js; do
+            if [ -f "$f" ]; then
+              echo "Checking $f"
+              node --check "$f"
+            fi
+          done
+
+      - name: Scan for leaked secrets
+        run: |
+          set -euo pipefail
+          if grep -rnE "(sb_secret_[A-Za-z0-9_-]+|AKIA[0-9A-Z]{16}|ghp_[A-Za-z0-9]{20,}|gho_[A-Za-z0-9]{20,})" public api .github; then
+            echo "::error::Potential secret detected in repository!"
+            exit 1
+          fi
+          if grep -rnE "(SUPABASE_URL|SUPABASE_ANON_KEY|SUPABASE_SERVICE_ROLE_KEY|UPSTASH_REDIS_REST_TOKEN|QSTASH_TOKEN)\s*[:=]\s*['\"][^'\"]+['\"]" public; then
+            echo "::error::Hardcoded backend credential found in public/ browser code!"
+            exit 1
+          fi
+          echo "Secret scan passed."
+
+      - name: Verify production /api/health (with automatic Vercel rollback on failure)
+        env:
+          PRODUCTION_URL: ${{ secrets.PRODUCTION_URL || vars.PRODUCTION_URL }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+        run: |
+          set -euo pipefail
+          if [ -z "$PRODUCTION_URL" ]; then
+            echo "::notice::PRODUCTION_URL is not configured yet; skipping live health check and rollback guard."
+            exit 0
+          fi
+
+          BASE="${PRODUCTION_URL%/}"
+          # Allow Vercel Git deployment to finish before probing
+          sleep 30
+
+          HEALTHY=false
+          for attempt in 1 2 3 4 5 6; do
+            BODY=$(curl -sS -m 10 -w "\n%{http_code}" "${BASE}/api/health" || echo -e "\n000")
+            CODE=$(echo "$BODY" | tail -n1)
+            JSON=$(echo "$BODY" | sed '$d')
+            echo "Attempt ${attempt}: HTTP ${CODE} -> ${JSON}"
+            if [ "$CODE" = "200" ] && echo "$JSON" | grep -q '"status":"ok"'; then
+              HEALTHY=true
+              break
+            fi
+            sleep 15
+          done
+
+          if [ "$HEALTHY" = "true" ]; then
+            echo "Production health check passed!"
+            exit 0
+          fi
+
+          echo "::error::Health check failed after retries!"
+          if [ -n "$VERCEL_TOKEN" ]; then
+            echo "Triggering automatic Vercel rollback to last healthy deployment..."
+            npx --yes vercel@latest rollback --yes --token="$VERCEL_TOKEN"
+          else
+            echo "::warning::VERCEL_TOKEN secret not set; cannot execute automatic rollback."
+          fi
+          exit 1

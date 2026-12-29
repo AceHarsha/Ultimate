@@ -1,13 +1,11 @@
 /**
- * ULTIMATE TRACKER — Supabase Configuration
- *
- * Connected to your Supabase project using the public Publishable (anon) key.
- * NEVER put your service_role / secret key in frontend code!
- * All database access is protected by Row Level Security (RLS) with auth.uid() = user_id.
+ * Deprecated direct-browser config placeholder.
+ * All Supabase credentials now live strictly server-side in Vercel Environment Variables
+ * and are accessed through the `/api/*` BFF layer (see `/public/config.js` and `.env.example`).
  */
 const SUPABASE_CONFIG = {
-  SUPABASE_URL: 'https://woygsnlhtyvsqhxxjcxv.supabase.co',
-  SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_w-QW2iQvZrutM3lQu9pUAA_i1fXIgYr',
+  SUPABASE_URL: '',
+  SUPABASE_PUBLISHABLE_KEY: '',
 };
 
 window.SUPABASE_CONFIG = SUPABASE_CONFIG;
