@@ -265,6 +265,9 @@
   const state = {
     supabase: null,
     isSupabaseConfigured: false,
+    supabaseConnected: false,
+    supabaseSchemaMissing: false,
+    supabaseNotice: '',
     user: null,
     mode: 'local', // 'local' | 'supabase'
     authMode: 'signin',
@@ -728,10 +731,21 @@
 
       const firstErr = catRes.error || taskRes.error || logRes.error || snapRes.error;
       if (firstErr) {
-        showToast(`Supabase error: ${firstErr.message}`, '⚠️', 'error');
+        if (firstErr.code === 'PGRST205') {
+          state.supabaseConnected = true;
+          state.supabaseSchemaMissing = true;
+          state.supabaseNotice = 'Connected to project API; run supabase_schema.sql in SQL Editor.';
+          renderAll();
+          showToast('Run supabase_schema.sql in Supabase SQL Editor first.', '⚠️', 'error');
+        } else {
+          showToast(`Supabase error: ${firstErr.message}`, '⚠️', 'error');
+        }
         return;
       }
 
+      state.supabaseConnected = true;
+      state.supabaseSchemaMissing = false;
+      state.supabaseNotice = '';
       state.mode = 'supabase';
       state.categories = Array.isArray(catRes.data) && catRes.data.length
         ? catRes.data
@@ -1374,18 +1388,29 @@
   function renderSettingsView() {
     const isDark = state.theme === 'dark';
     const isCloud = state.mode === 'supabase' && Boolean(state.user);
+    const isConnected = state.supabaseConnected;
 
-    const statusBadge = isCloud
-      ? `<span class="day-badge badge-today">Supabase Connected</span>`
-      : state.isSupabaseConfigured
-        ? `<span class="day-badge badge-future">Signed Out (Demo)</span>`
-        : `<span class="day-badge badge-future">Local Demo</span>`;
+    const statusBadge = isConnected
+      ? `<span class="day-badge badge-today">Connected to Supabase</span>`
+      : `<span class="day-badge badge-future">Local Demo Mode</span>`;
 
     const connDesc = isCloud
       ? `Signed in as ${state.user.email || state.user.id}`
-      : state.isSupabaseConfigured
-        ? 'Supabase credentials detected. Sign in to sync permanent PostgreSQL history.'
-        : 'Add SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY in config.js to enable permanent cloud sync.';
+      : isConnected
+        ? 'Connected to Supabase. Sign in or sign up to sync permanent PostgreSQL history.'
+        : state.isSupabaseConfigured
+          ? 'Could not verify live Supabase response — showing localStorage demo mode.'
+          : 'Add valid SUPABASE_URL (https://...) and SUPABASE_PUBLISHABLE_KEY in config.js to enable cloud sync.';
+
+    const demoBanner = !state.isSupabaseConfigured
+      ? `<div class="mono-box" style="background:var(--warning-bg);color:var(--warning-text);border:1px solid rgba(245,158,11,0.35);">
+           Using <strong>Local Demo Mode</strong> (localStorage). Configure <code>config.js</code> with your Supabase Project URL and Publishable Key to sync permanently.
+         </div>`
+      : state.supabaseSchemaMissing
+        ? `<div class="mono-box" style="background:var(--warning-bg);color:var(--warning-text);border:1px solid rgba(245,158,11,0.35);">
+             Supabase connected, but database tables were not found (<code>PGRST205</code>). Run <code>supabase_schema.sql</code> in your Supabase SQL Editor to create <code>categories</code>, <code>tasks</code>, <code>daily_task_logs</code>, and <code>daily_snapshots</code>.
+           </div>`
+        : '';
 
     const authButtons = state.isSupabaseConfigured
       ? isCloud
@@ -1421,10 +1446,12 @@
             </div>
             ${statusBadge}
           </div>
+          ${demoBanner}
           <div class="mono-box">
-            Mode: ${isCloud ? 'PostgreSQL + RLS (Live)' : 'localStorage Fallback (3-Day Demo Seed)'}
+            Mode: ${isCloud ? 'PostgreSQL + RLS (Live)' : isConnected ? 'Supabase Ready (Sign in to sync)' : 'localStorage Fallback (3-Day Demo Seed)'}
             ${state.lastSyncedAt ? ` • Last sync: ${new Date(state.lastSyncedAt).toLocaleTimeString()}` : ''}
           </div>
+          ${state.supabaseNotice ? `<p style="font-size:11px;color:var(--text-muted);margin-top:8px;">${escapeHtml(state.supabaseNotice)}</p>` : ''}
           <div class="settings-btn-row">
             ${authButtons}
             <button type="button" class="btn btn-secondary btn-sm" data-action="sync">
@@ -1574,13 +1601,16 @@
       dot.className = 'status-dot';
       if (state.mode === 'supabase' && state.user) {
         dot.classList.add('dot-online');
-        label.textContent = 'Supabase Live';
+        label.textContent = 'Connected to Supabase';
+      } else if (state.supabaseConnected) {
+        dot.classList.add('dot-online');
+        label.textContent = 'Supabase Ready';
       } else if (state.isSupabaseConfigured) {
         dot.classList.add('dot-offline');
-        label.textContent = 'Signed Out';
+        label.textContent = 'Offline / Demo';
       } else {
         dot.classList.add('dot-local');
-        label.textContent = 'Local Demo';
+        label.textContent = 'Local Demo Mode';
       }
     }
 
@@ -2207,42 +2237,83 @@
   }
 
   async function initSupabaseOrFallback() {
-    const cfg = window.APP_CONFIG || {};
-    const url = String(cfg.SUPABASE_URL || '').trim();
+    const cfg = window.SUPABASE_CONFIG || (typeof SUPABASE_CONFIG !== 'undefined' ? SUPABASE_CONFIG : {}) || {};
+    const url = String(cfg.SUPABASE_URL || '').trim().replace(/\/+$/, '');
     const key = String(cfg.SUPABASE_PUBLISHABLE_KEY || '').trim();
+    const hasValidUrl = url.startsWith('https://') && !isPlaceholder(url);
+    const hasValidKey = key.length > 0 && !isPlaceholder(key);
 
-    if (isPlaceholder(url) || isPlaceholder(key) || !window.supabase || typeof window.supabase.createClient !== 'function') {
+    // Stay in localStorage demo mode if credentials are missing/invalid or CDN failed to load
+    if (!hasValidUrl || !hasValidKey) {
       state.isSupabaseConfigured = false;
+      state.supabaseConnected = false;
+      state.supabaseSchemaMissing = false;
+      state.supabaseNotice = '';
       hydrateDemoState();
       renderAll();
+      return;
+    }
+
+    if (!window.supabase || typeof window.supabase.createClient !== 'function') {
+      state.isSupabaseConfigured = false;
+      state.supabaseConnected = false;
+      state.supabaseNotice = 'Supabase JS CDN (@supabase/supabase-js@2) failed to load.';
+      hydrateDemoState();
+      renderAll();
+      showToast('Supabase CDN not loaded — using Local Demo Mode.', '⚠️', 'error');
       return;
     }
 
     try {
       state.supabase = window.supabase.createClient(url, key);
       state.isSupabaseConfigured = true;
+      state.supabaseSchemaMissing = false;
+      state.supabaseNotice = '';
+
+      // Lightweight connectivity ping against public.categories (or Auth session fallback)
+      const ping = await state.supabase.from('categories').select('id').limit(1);
+      if (ping.error) {
+        if (ping.error.code === 'PGRST205') {
+          // Project endpoint responded, but tables haven't been created via supabase_schema.sql yet
+          state.supabaseConnected = true;
+          state.supabaseSchemaMissing = true;
+          state.supabaseNotice = 'Connected to project API; run supabase_schema.sql in SQL Editor.';
+        } else {
+          state.supabaseConnected = false;
+          state.supabaseNotice = ping.error.message || 'Supabase ping failed.';
+        }
+      } else {
+        state.supabaseConnected = true;
+      }
 
       const { data, error } = await state.supabase.auth.getSession();
       if (error) {
+        state.supabaseNotice = `Auth check failed: ${error.message}`;
         showToast(`Auth session check failed: ${error.message}`, '⚠️', 'error');
         hydrateDemoState();
         renderAll();
         return;
       }
 
-      if (data && data.session && data.session.user) {
+      if (data && data.session && data.session.user && !state.supabaseSchemaMissing) {
         state.user = data.session.user;
         await syncFromSupabase({ silent: true });
       } else {
         hydrateDemoState();
         renderAll();
-        openAuthModal('signin');
+        if (!state.supabaseSchemaMissing && (!data || !data.session)) {
+          openAuthModal('signin');
+        }
       }
 
       state.supabase.auth.onAuthStateChange((event, session) => {
         if (event === 'SIGNED_IN' && session && session.user && (!state.user || state.user.id !== session.user.id)) {
           state.user = session.user;
-          syncFromSupabase({ silent: true });
+          if (!state.supabaseSchemaMissing) {
+            syncFromSupabase({ silent: true });
+          } else {
+            renderAll();
+          }
         } else if (event === 'SIGNED_OUT') {
           state.user = null;
           hydrateDemoState();
@@ -2251,7 +2322,9 @@
       });
     } catch (err) {
       console.warn('Supabase initialization failed:', err);
-      state.isSupabaseConfigured = false;
+      state.isSupabaseConfigured = true;
+      state.supabaseConnected = false;
+      state.supabaseNotice = err && err.message ? err.message : 'Connection failed.';
       hydrateDemoState();
       renderAll();
       showToast('Could not connect to Supabase — using Local Demo Mode.', '⚠️', 'error');

@@ -1,15 +1,13 @@
 /**
  * ULTIMATE TRACKER — Supabase Configuration
  *
- * Leave these placeholders empty (or untouched) to run immediately in
- * localStorage Demo Mode with 3 days of pre-seeded completion history.
- *
- * To connect to your own Supabase project:
- * 1. Run supabase_schema.sql inside your Supabase SQL Editor.
- * 2. Copy your Project URL and Publishable Key (Project Settings → API Keys).
- * 3. Paste them below. Never put your service_role / secret key here!
+ * Connected to your Supabase project using the public Publishable (anon) key.
+ * NEVER put your service_role / secret key in frontend code!
+ * All database access is protected by Row Level Security (RLS) with auth.uid() = user_id.
  */
-window.APP_CONFIG = {
-  SUPABASE_URL: '',
-  SUPABASE_PUBLISHABLE_KEY: '',
+const SUPABASE_CONFIG = {
+  SUPABASE_URL: 'https://woygsnlhtyvsqhxxjcxv.supabase.co',
+  SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_w-QW2iQvZrutM3lQu9pUAA_i1fXIgYr',
 };
+
+window.SUPABASE_CONFIG = SUPABASE_CONFIG;
